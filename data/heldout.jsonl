@@ -1,0 +1,12 @@
+{"id": "h01", "prompt": "What is 23 + 19?", "accept": ["42"], "match": "number"}
+{"id": "h02", "prompt": "What is the capital of Kenya?", "accept": ["Nairobi"], "match": "exact"}
+{"id": "h03", "prompt": "How many grams are in 2.25 kilograms?", "accept": ["2250"], "match": "number"}
+{"id": "h04", "prompt": "What is 7 x 13?", "accept": ["91"], "match": "number"}
+{"id": "h05", "prompt": "Which planet is known as the red planet?", "accept": ["Mars"], "match": "exact"}
+{"id": "h06", "prompt": "What is the chemical symbol for potassium?", "accept": ["K"], "match": "exact"}
+{"id": "h07", "prompt": "How many seconds are in 4 minutes?", "accept": ["240"], "match": "number"}
+{"id": "h08", "prompt": "What is the capital of Peru?", "accept": ["Lima"], "match": "exact"}
+{"id": "h09", "prompt": "What is 225 / 15?", "accept": ["15"], "match": "number"}
+{"id": "h10", "prompt": "What is the boiling point of water at sea level in degrees Celsius?", "accept": ["100"], "match": "number"}
+{"id": "h11", "prompt": "How many legs does a spider have?", "accept": ["8"], "match": "number"}
+{"id": "h12", "prompt": "What is the longest river in South America?", "accept": ["Amazon"], "match": "contains"}

@@ -1,0 +1,12 @@
+{"id": "t01", "prompt": "What is 17 + 25?", "accept": ["42"], "match": "number"}
+{"id": "t02", "prompt": "What is the capital of Australia?", "accept": ["Canberra"], "match": "exact"}
+{"id": "t03", "prompt": "How many centimetres are in 3.5 metres?", "accept": ["350"], "match": "number"}
+{"id": "t04", "prompt": "What is 9 x 8?", "accept": ["72"], "match": "number"}
+{"id": "t05", "prompt": "Which planet is closest to the Sun?", "accept": ["Mercury"], "match": "exact"}
+{"id": "t06", "prompt": "What is the chemical symbol for sodium?", "accept": ["Na"], "match": "exact"}
+{"id": "t07", "prompt": "How many minutes are in 2.5 hours?", "accept": ["150"], "match": "number"}
+{"id": "t08", "prompt": "What is the capital of Canada?", "accept": ["Ottawa"], "match": "exact"}
+{"id": "t09", "prompt": "What is 144 / 12?", "accept": ["12"], "match": "number"}
+{"id": "t10", "prompt": "What gas do plants absorb from the air for photosynthesis?", "accept": ["carbon dioxide", "CO2"], "match": "contains"}
+{"id": "t11", "prompt": "How many sides does a hexagon have?", "accept": ["6"], "match": "number"}
+{"id": "t12", "prompt": "What is the largest ocean on Earth?", "accept": ["Pacific"], "match": "contains"}

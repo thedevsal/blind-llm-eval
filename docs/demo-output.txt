@@ -1,0 +1,117 @@
+
+# 1. production (v1) and a candidate (v2) answer the tuning set
+
+$ blindeval fake answer data/tune.jsonl --model v1 --skill 0.70 --out <w>/v1.tune.jsonl
+v1: 12 answers -> <w>/v1.tune.jsonl
+[exit 0]
+
+$ blindeval fake answer data/tune.jsonl --model v2 --skill 0.85 --out <w>/v2.tune.jsonl
+v2: 12 answers -> <w>/v2.tune.jsonl
+[exit 0]
+
+# 2. blind sheet: graders see X and Y, never which is which
+
+$ blindeval blind make --prompts data/tune.jsonl --a <w>/v1.tune.jsonl --label-a v1-production --b <w>/v2.tune.jsonl --label-b v2-candidate --sheet <w>/sheet.json --key <w>/key.json --seed 7
+sheet: 12 items, X/Y shuffled -> <w>/sheet.json  (give this to the graders)
+key:   sealed, commitment 282986685bde62ce -> <w>/key.json  (keep this away from them)
+[exit 0]
+
+# 3. the key stays sealed while grading is incomplete
+
+$ blindeval fake rate <w>/sheet.json --key-data data/tune.jsonl --rater r1 --noise 0.10 --out <w>/r1.jsonl
+rater r1: 12 grades -> <w>/r1.jsonl
+[exit 0]
+
+$ blindeval blind reveal --sheet <w>/sheet.json --key <w>/key.json --grades <w>/partial.jsonl
+REFUSED: 7 items are not graded yet; the key stays sealed until all are
+[exit 2]
+
+# 4. two raters: do they agree before we trust either?
+
+$ blindeval fake rate <w>/sheet.json --key-data data/tune.jsonl --rater r2 --noise 0.15 --out <w>/r2.jsonl
+rater r2: 12 grades -> <w>/r2.jsonl
+[exit 0]
+
+$ blindeval agreement --sheet <w>/sheet.json <w>/r1.jsonl <w>/r2.jsonl
+2 raters x 12 items (choices compared blind, before any reveal)
+  all agree on 58.3% of items
+  Cohen's kappa 0.286 (fair)
+  Fleiss' kappa 0.255 (fair)
+  disagreements to discuss before trusting the key: t01, t03, t05, t06, t12
+[exit 0]
+
+# 5. reveal against production: regressions, not averages, decide
+
+$ blindeval blind reveal --sheet <w>/sheet.json --key <w>/key.json --grades <w>/r1.jsonl --baseline A
+commitment ok; 12 items graded
+  A v1-production: 0 wins   B v2-candidate: 4 wins   ties: 8
+  v2-candidate wins 100.0% of decided items, 95% CI [51.0%, 100.0%], sign test p = 0.125
+  against production (v1-production): 4 better, 0 worse
+GATE PASS: 0 regressions <= allowed 0
+[exit 0]
+
+#    rater r2 on the same sheet: one rater is not enough
+
+$ blindeval blind reveal --sheet <w>/sheet.json --key <w>/key.json --grades <w>/r2.jsonl --baseline A
+commitment ok; 12 items graded
+  A v1-production: 4 wins   B v2-candidate: 2 wins   ties: 6
+  v2-candidate wins 33.3% of decided items, 95% CI [9.7%, 70.0%], sign test p = 0.688
+  against production (v1-production): 2 better, 4 worse
+  regressions: t01, t03, t05, t06
+GATE FAIL: 4 regressions > allowed 0. Winning on average does not excuse breaking answers that work today.
+[exit 1]
+
+# 6. a key edited after grading is caught by the commitment
+
+$ blindeval blind reveal --sheet <w>/sheet.json --key <w>/key.edited.json --grades <w>/r1.jsonl
+REFUSED: the key does not match the sheet's commitment: it was edited or belongs to another sheet
+[exit 2]
+
+# 7. the tuning loop: grade, fix only what fails, check nothing broke
+
+$ blindeval grade --key data/tune.jsonl <w>/v1.tune.jsonl --out <w>/g1.json
+<w>/v1.tune.jsonl: 10/12 = 83.3%, 95% CI [55.2%, 95.3%]
+  failing: t04, t09
+[exit 0]
+
+$ blindeval grade --key data/tune.jsonl <w>/v2.tune.jsonl --out <w>/g2.json
+<w>/v2.tune.jsonl: 11/12 = 91.7%, 95% CI [64.6%, 98.5%]
+  failing: t05
+[exit 0]
+
+$ blindeval diff <w>/g1.json <w>/g2.json
+  fixed           2  t04, t09
+  broken          1  t05
+  still_failing   0  
+FAIL: the change broke items that passed. Fix only the failing cases; leave working ones alone.
+[exit 1]
+
+# 8. the held-out exam: sealed, never in the tuning loop, taken once by every candidate together
+
+$ blindeval exam seal <w>/heldout.jsonl --lock <w>/heldout.lock
+sealed heldout.jsonl: 12 items, sha256 b80b746861588af8 -> <w>/heldout.lock
+[exit 0]
+
+$ blindeval grade --key <w>/heldout.jsonl <w>/v1.tune.jsonl --lock <w>/heldout.lock
+REFUSED: <w>/heldout.jsonl contains 12 held-out item(s) (h01, h02, h03, h04, h05); held-out items are never used for tuning
+[exit 2]
+
+$ blindeval fake answer <w>/heldout.jsonl --model v1 --skill 0.70 --out <w>/v1.exam.jsonl
+v1: 12 answers -> <w>/v1.exam.jsonl
+[exit 0]
+
+$ blindeval fake answer <w>/heldout.jsonl --model v2 --skill 0.85 --out <w>/v2.exam.jsonl
+v2: 12 answers -> <w>/v2.exam.jsonl
+[exit 0]
+
+$ blindeval exam take --lock <w>/heldout.lock --exam <w>/heldout.jsonl --log <w>/exams.log v1=<w>/v1.exam.jsonl v2=<w>/v2.exam.jsonl
+held-out exam heldout.jsonl (sha256 b80b746861588af8), all candidates in one take:
+  v1            9/12 =  75.0%, 95% CI [46.8%, 91.1%]
+  v2           11/12 =  91.7%, 95% CI [64.6%, 98.5%]
+  v2 - v1: +16.7 points, paired bootstrap 95% CI [-16.7, +50.0]
+  the interval includes 0: this exam cannot tell the two apart
+[exit 0]
+
+$ blindeval exam take --lock <w>/heldout.lock --exam <w>/heldout.jsonl --log <w>/exams.log v2=<w>/v2.exam.jsonl
+REFUSED: this held-out exam was already taken on <date> by v1, v2. A second take is tuning on it: write a fresh exam, or pass --retake to get a report marked RETAKE
+[exit 2]

@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=78.1.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "blind-llm-eval"
+version = "0.1.0"
+description = "Honest LLM evaluation: blind A/B grading, production baselines, held-out exams, agreement and confidence intervals"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.5"]
+
+[project.scripts]
+blindeval = "blindeval.cli:main"
+
+[tool.setuptools]
+packages = ["blindeval"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]

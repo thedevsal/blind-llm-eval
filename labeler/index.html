@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>Blind Labeler</title>
+<style>
+:root { --bg: #f7f7f5; --fg: #1d1d1b; --muted: #6b6b66; --card: #ffffff; --line: #d9d9d4; --accent: #2457c5; --ok: #1f7a3a; }
+@media (prefers-color-scheme: dark) { :root { --bg: #161615; --fg: #ececea; --muted: #a3a39d; --card: #21211f; --line: #3a3a37; --accent: #7aa2ff; --ok: #6fcf8a; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, sans-serif; }
+main { max-width: 860px; margin: 0 auto; padding: 24px 16px 64px; }
+h1 { font-size: 1.4rem; margin: 0 0 4px; }
+p.lead { color: var(--muted); margin: 0 0 20px; }
+.bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 16px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 640px) { .cols { grid-template-columns: 1fr; } }
+.ans { white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: 8px; padding: 10px; min-height: 3em; }
+.label { font-size: .8rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 4px; }
+button, select, input, textarea { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; }
+button { cursor: pointer; }
+button.on { border-color: var(--accent); outline: 2px solid var(--accent); }
+button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+textarea { width: 100%; min-height: 4em; }
+#status { color: var(--muted); min-height: 1.5em; }
+.done { color: var(--ok); }
+.hidden { display: none; }
+kbd { border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; font-size: .85em; }
+</style>
+</head>
+<body>
+<main>
+<h1>Blind labeler</h1>
+<p class="lead">Grade a blind A/B sheet, or build an answer key. Everything stays in this browser: work is saved locally and you download the result. Nothing is sent anywhere.</p>
+
+<div class="bar">
+  <label>Your name <input id="rater" autocomplete="off" size="12"></label>
+  <label>Open file <input id="file" type="file" accept=".json,.jsonl"></label>
+</div>
+<p id="status" role="status" aria-live="polite">Open a sheet.json (to grade) or a prompts .jsonl (to build a key).</p>
+
+<section id="work" class="hidden">
+  <div class="bar">
+    <button id="prev" type="button">Previous</button>
+    <span id="pos"></span>
+    <button id="next" type="button">Next</button>
+    <button id="download" type="button">Download</button>
+  </div>
+  <div class="card">
+    <div class="label">Prompt <span id="itemid"></span></div>
+    <div id="prompt" class="ans"></div>
+  </div>
+  <div id="ab" class="card hidden">
+    <div class="cols">
+      <div><div class="label">Answer X</div><div id="x" class="ans"></div></div>
+      <div><div class="label">Answer Y</div><div id="y" class="ans"></div></div>
+    </div>
+    <div class="bar" style="margin-top:12px">
+      <button type="button" data-choice="X"><kbd>1</kbd> X is better</button>
+      <button type="button" data-choice="tie"><kbd>2</kbd> Tie</button>
+      <button type="button" data-choice="Y"><kbd>3</kbd> Y is better</button>
+    </div>
+  </div>
+  <div id="key" class="card hidden">
+    <label class="label" for="accept">Accepted answers, one per line</label>
+    <textarea id="accept"></textarea>
+    <div class="bar" style="margin-top:8px">
+      <label>Match <select id="match"><option>exact</option><option>contains</option><option>number</option></select></label>
+    </div>
+  </div>
+</section>
+</main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const state = { mode: null, name: "", items: [], labels: {}, i: 0 };
+
+function say(text, done) { $("status").textContent = text; $("status").className = done ? "done" : ""; }
+
+function storeKey() { return "blind-labeler:" + state.mode + ":" + state.name; }
+function save() {
+  try { localStorage.setItem(storeKey(), JSON.stringify({ labels: state.labels, i: state.i })); }
+  catch (err) { say("Not saved in this browser (" + err.name + "). Download your work before closing."); }
+}
+function restore() {
+  try {
+    const raw = localStorage.getItem(storeKey());
+    if (raw) { const s = JSON.parse(raw); state.labels = s.labels || {}; state.i = s.i || 0; }
+  } catch (err) { say("Could not read saved work (" + err.name + "); starting fresh."); }
+}
+try { $("rater").value = localStorage.getItem("blind-labeler:rater") || ""; }
+catch (err) { say("Browser storage is off: download your work before closing."); }
+$("rater").addEventListener("change", () => {
+  try { localStorage.setItem("blind-labeler:rater", $("rater").value.trim()); }
+  catch (err) { say("Name not remembered (" + err.name + ")."); }
+});
+
+function parse(text, filename) {
+  const t = text.trim();
+  if (t.startsWith("{") && !filename.endsWith(".jsonl")) {
+    const sheet = JSON.parse(t);
+    if (!Array.isArray(sheet.items)) throw new Error("this JSON has no items list");
+    return { mode: "ab", items: sheet.items };
+  }
+  return { mode: "key", items: t.split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l)) };
+}
+
+$("file").addEventListener("change", async (ev) => {
+  const f = ev.target.files[0];
+  if (!f) return;
+  try {
+    const parsed = parse(await f.text(), f.name);
+    if (!parsed.items.length || parsed.items.some((it) => typeof it.id !== "string")) throw new Error("every item needs an id");
+    Object.assign(state, parsed, { name: f.name, labels: {}, i: 0 });
+    restore();
+    $("work").classList.remove("hidden");
+    $("ab").classList.toggle("hidden", state.mode !== "ab");
+    $("key").classList.toggle("hidden", state.mode !== "key");
+    render();
+    say(state.mode === "ab" ? "Blind sheet loaded. Keys 1, 2, 3 grade; arrows move." : "Prompts loaded: write the accepted answers for each.");
+  } catch (err) { say("Could not open " + f.name + ": " + err.message); }
+});
+
+function render() {
+  const it = state.items[state.i];
+  $("itemid").textContent = it.id;
+  $("prompt").textContent = it.prompt || "";
+  $("pos").textContent = (state.i + 1) + " / " + state.items.length + "  (" + Object.keys(state.labels).length + " done)";
+  if (state.mode === "ab") {
+    $("x").textContent = it.X; $("y").textContent = it.Y;
+    document.querySelectorAll("[data-choice]").forEach((b) => {
+      const on = (state.labels[it.id] || {}).choice === b.dataset.choice;
+      b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on));
+    });
+  } else {
+    const lab = state.labels[it.id] || { accept: [], match: "exact" };
+    $("accept").value = lab.accept.join("\n"); $("match").value = lab.match;
+  }
+}
+function move(d) { state.i = Math.min(state.items.length - 1, Math.max(0, state.i + d)); save(); render(); }
+function choose(c) {
+  state.labels[state.items[state.i].id] = { choice: c };
+  save();
+  if (state.i < state.items.length - 1) move(1); else render();
+}
+function keyEdit() {
+  const accept = $("accept").value.split("\n").map((s) => s.trim()).filter(Boolean);
+  const id = state.items[state.i].id;
+  if (accept.length) state.labels[id] = { accept, match: $("match").value }; else delete state.labels[id];
+  save(); $("pos").textContent = (state.i + 1) + " / " + state.items.length + "  (" + Object.keys(state.labels).length + " done)";
+}
+$("accept").addEventListener("input", keyEdit);
+$("match").addEventListener("change", keyEdit);
+$("prev").addEventListener("click", () => move(-1));
+$("next").addEventListener("click", () => move(1));
+document.querySelectorAll("[data-choice]").forEach((b) => b.addEventListener("click", () => choose(b.dataset.choice)));
+document.addEventListener("keydown", (ev) => {
+  if (state.mode === null || ev.target.matches("input, textarea, select")) return;
+  if (ev.key === "ArrowRight") move(1);
+  else if (ev.key === "ArrowLeft") move(-1);
+  else if (state.mode === "ab" && ["1", "2", "3"].includes(ev.key)) choose({ 1: "X", 2: "tie", 3: "Y" }[ev.key]);
+});
+
+$("download").addEventListener("click", () => {
+  const rater = $("rater").value.trim();
+  if (state.mode === "ab" && !rater) { say("Write your name first, so agreement can tell raters apart."); $("rater").focus(); return; }
+  const rows = state.items.filter((it) => state.labels[it.id]).map((it) => state.mode === "ab"
+    ? { id: it.id, choice: state.labels[it.id].choice, rater }
+    : { id: it.id, prompt: it.prompt, accept: state.labels[it.id].accept, match: state.labels[it.id].match });
+  const missing = state.items.length - rows.length;
+  const blob = new Blob([rows.map((r) => JSON.stringify(r)).join("\n") + "\n"], { type: "application/x-ndjson" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = state.mode === "ab" ? "grades-" + rater + ".jsonl" : "key.jsonl";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  say(missing ? "Downloaded " + rows.length + " items; " + missing + " still empty (a sheet only reveals when complete)." : "Downloaded all " + rows.length + " items.", !missing);
+});
+</script>
+</body>
+</html>
